@@ -65,7 +65,11 @@ function render(state) {
         alert.rule +
         " " +
         (alert.target ?? ""),
-      "  " + describe(alert.before) + " → " + describe(alert.after),
+      "  " +
+        (alert.lastValid ? describe(alert.lastValid) + " → " : "") +
+        describe(alert.before) +
+        " → " +
+        describe(alert.after),
     );
   }
   return lines.join("\n");

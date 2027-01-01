@@ -82,6 +82,19 @@ test("bad JSON triggers one unavailable event per rule, then recovery", (t) => {
   price(45);
   assert.equal(call(2, "check", file).pending[2].event, "recovered");
 });
+test("the inbox shows what changed during an outage", (t) => {
+  const { call, file, price, source } = setup(t);
+  call(0, "check", file);
+  writeFileSync(source, "{");
+  call(3, "check", file);
+  price(50);
+  call(2, "check", file);
+  const { stdout } = spawnSync(process.execPath, [cli, "inbox", file]);
+  assert.match(
+    stdout.toString(),
+    /35 \(passes\) → invalid JSON \(unknown\) → 50 \(fails\)/,
+  );
+});
 test("a competing writer cannot overwrite state or remove the lock", (t) => {
   const { call, file, state } = setup(t);
   call(0, "check", file);
