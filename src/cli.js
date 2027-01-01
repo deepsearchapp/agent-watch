@@ -7,7 +7,7 @@ import { validate, values, poll } from "./watch.js";
 const usage = `Agent Watch · subscribe to changes in cited JSON facts
 
   agent-watch demo
-  agent-watch read SOURCE
+  agent-watch read SOURCE [--allow HOST]
   agent-watch check FILE [--allow HOST ...]
   agent-watch inbox FILE
   agent-watch ack FILE NUMBER
@@ -82,10 +82,18 @@ function render(state) {
 const args = process.argv.slice(2);
 const json = args.includes("--json");
 if (json) args.splice(args.indexOf("--json"), 1);
-const [command, file, ...rest] = args;
+const [command, ...rest] = args;
+const needs = new Map([
+  ["demo", []],
+  ["read", ["SOURCE"]],
+  ["check", ["FILE"]],
+  ["inbox", ["FILE"]],
+  ["ack", ["FILE", "NUMBER"]],
+]);
+const misuse = (problem) => Error(problem + "\n\n" + usage);
 
 async function main() {
-  if (!command || command === "--help" || command === "-h") {
+  if (!command || args.includes("--help") || args.includes("-h")) {
     console.log(json ? JSON.stringify({ usage }) : usage);
     return;
   }
@@ -96,8 +104,23 @@ async function main() {
     console.log(json ? JSON.stringify({ version }) : version);
     return;
   }
-  if (command === "read" && file && !rest.length) {
-    const { error, document } = await open(file);
+  if (!needs.has(command)) throw misuse("Unknown command: " + command);
+  const allowed = [];
+  while (["read", "check"].includes(command) && rest.includes("--allow")) {
+    const [, host] = rest.splice(rest.indexOf("--allow"), 2);
+    if (!host || host.startsWith("-")) throw misuse("Missing HOST");
+    allowed.push(host);
+  }
+  const wanted = needs.get(command);
+  const extra = rest.find((arg) => arg.startsWith("-")) ?? rest[wanted.length];
+  if (extra) throw misuse("Unexpected argument: " + extra);
+  const missing = wanted[rest.length];
+  if (missing) throw misuse("Missing " + missing);
+  const [file, number] = rest;
+  if (number && !/^[1-9]\d*$/.test(number))
+    throw misuse("Not the number of an alert: " + number);
+  if (command === "read") {
+    const { error, document } = await open(file, allowed);
     if (error) process.exitCode = 3;
     const found = error ? [] : values(document);
     if (json) console.log(JSON.stringify(error ? { error } : { values: found }));
@@ -107,29 +130,10 @@ async function main() {
         console.log(pointer + "   " + JSON.stringify(value));
     return;
   }
-  const allowed = [];
-  if (command === "check" && file) {
-    while (rest.length) {
-      if (rest.shift() !== "--allow" || !rest[0] || rest[0].startsWith("-"))
-        throw Error(usage);
-      allowed.push(rest.shift());
-    }
-  } else if (
-    !(
-      (command === "demo" && !file) ||
-      (command === "inbox" && file && !rest.length) ||
-      (command === "ack" &&
-        file &&
-        rest.length === 1 &&
-        /^[1-9]\d*$/.test(rest[0]))
-    )
-  )
-    throw Error(usage);
-
   const state =
     command === "demo"
       ? await demo()
-      : await run(command, file, Number(rest[0]), allowed);
+      : await run(command, file, Number(number), allowed);
   console.log(json ? JSON.stringify(state) : render(state));
   if (command === "check" || command === "inbox") {
     if (state.checks.some((check) => check.after.status === "unknown"))

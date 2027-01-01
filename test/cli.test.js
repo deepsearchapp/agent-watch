@@ -276,6 +276,41 @@ test("missing state and invalid arguments return JSON errors", (t) => {
   ])
     assert.ok(call(1, ...args).error);
 });
+test("a usage error names the argument that is wrong", (t) => {
+  const { call, file } = setup(t);
+  for (const [problem, ...args] of [
+    ["Unknown command: unknown", "unknown"],
+    ["Missing SOURCE", "read"],
+    ["Missing HOST", "check", file, "--allow"],
+    ["Missing NUMBER", "ack", file],
+    ["Not the number of an alert: 0", "ack", file, "0"],
+    ["Unexpected argument: --allow", "inbox", file, "--allow", "shop.example"],
+  ])
+    assert.equal(call(1, ...args).error.split("\n")[0], problem);
+  assert.ok(call(0, "read", "--help").usage);
+});
+test("read takes --allow, too, and then refuses any other host", () => {
+  const answer =
+    'data:text/javascript,globalThis.fetch=async()=>Response.json({price:"34.90"})';
+  const read = (host) =>
+    spawnSync(
+      process.execPath,
+      [
+        "--import",
+        answer,
+        cli,
+        "read",
+        "https://shop.example/",
+        "--allow",
+        host,
+      ],
+      { encoding: "utf8" },
+    );
+  assert.equal(read("shop.example").stdout, '/price   "34.90"\n');
+  const { status, stderr } = read("other.example");
+  assert.equal(status, 1);
+  assert.match(stderr, /--allow HOST/);
+});
 test(
   "local symlinks cannot select a file outside the directory",
   { skip: process.platform === "win32" },
