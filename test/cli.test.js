@@ -110,6 +110,13 @@ test("no implicit host access or state creation", (t) => {
   assert.match(call(1, "check", file, "--allow", "github.com").error, /allow/);
   assert.equal(existsSync(state), false);
 });
+test("--version prints the version in package.json", (t) => {
+  const { call } = setup(t);
+  const { version } = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url)),
+  );
+  assert.deepEqual(call(0, "--version"), { version });
+});
 test("missing state and invalid arguments return JSON errors", (t) => {
   const { call, file } = setup(t);
   for (const args of [
