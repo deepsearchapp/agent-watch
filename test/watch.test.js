@@ -45,6 +45,47 @@ test("only crossing the boundary matters, including restoration", async () => {
   assert.equal(state.pending[1].before.value, 50);
 });
 
+test("less than and more than leave out the target itself", async () => {
+  for (const [rule, values, expected] of [
+    ["lt", [44, 45, 46, 44], ["failed", "restored"]],
+    ["gt", [46, 45, 44, 46], ["failed", "restored"]],
+    ["lte", [45, 46], ["failed"]],
+    ["gte", [45, 44], ["failed"]],
+  ]) {
+    let state;
+    for (const n of values) state = await step(n, state, { ...base, rule });
+    assert.deepEqual(events(state), expected, rule);
+    const text = { ...base, rule, target: "45.00" };
+    const [{ after }] = (await step(String(values[0]), null, text)).checks;
+    assert.equal(after.status, "passes", rule);
+  }
+});
+
+test("an edited list keeps the history of every subscription that stays", async () => {
+  const check = (list, n, previous) =>
+    poll(validate(list), previous, async () => ({ document: { n } }), "now");
+  const other = { ...base, id: "z" };
+  const first = await check([base, raw, other], 45);
+  const corrected = { ...raw, citation: "Corrected" };
+  const edited = await check(
+    [{ ...other, target: 40 }, corrected, { ...base, id: "new" }, base],
+    50,
+    first,
+  );
+  assert.deepEqual(
+    edited.pending.map(({ id, event, before }) => [id, event, before?.value]),
+    [
+      ["z", "failed", undefined],
+      ["y", "changed", 45],
+      ["new", "failed", undefined],
+      ["x", "failed", 45],
+    ],
+  );
+  const shorter = await check([base], 50, edited);
+  assert.deepEqual(shorter.pending, edited.pending);
+  assert.equal(shorter.checks.length, 1);
+});
+
 test("initial false claim alerts immediately", async () => {
   const state = await step(5, null, { ...base, rule: "gte", target: 6 });
   assert.deepEqual(events(state), ["failed"]);
@@ -221,7 +262,41 @@ test("HTTP errors and oversize responses remain unknown and redirects are disabl
     async () => new Response("no", { status: 429 }),
   );
   assert.deepEqual(await readSource(".", source), { error: "HTTP 429" });
-  assert.equal(mock.mock.calls[0].arguments[1].redirect, "error");
-  mock.mock.mockImplementation(async () => new Response("x".repeat(1048577)));
+  assert.equal(mock.mock.calls[0].arguments[1].redirect, "manual");
+  const size = 16 * 1024 * 1024;
+  mock.mock.mockImplementation(async () => new Response("1".padEnd(size)));
+  assert.deepEqual(await readSource(".", source), { document: 1 });
+  mock.mock.mockImplementation(async () => new Response("1".padEnd(size + 1)));
   assert.match((await readSource(".", source)).error, /exceeds/);
+});
+test("a redirect is not followed but says where the source is now", async (t) => {
+  const source = "https://example.com/a/b";
+  const mock = t.mock.method(globalThis, "fetch");
+  for (const [location, error] of [
+    ["https://new.example/b", "HTTP 301, redirects to https://new.example/b"],
+    ["../c", "HTTP 301, redirects to https://example.com/c"],
+    [
+      "https://new.example/b?token=secret",
+      "HTTP 301, redirects to new.example",
+    ],
+    ["http://new.example:8080/b", "HTTP 301, redirects to new.example:8080"],
+    ["https://", "HTTP 301"],
+    [undefined, "HTTP 301"],
+  ]) {
+    const headers = location ? { location } : {};
+    mock.mock.mockImplementation(
+      async () => new Response(null, { status: 301, headers }),
+    );
+    assert.deepEqual(await readSource(".", source), { error });
+  }
+  assert.equal(mock.mock.callCount(), 6);
+});
+test("a response that stops halfway says why", async (t) => {
+  const body = new ReadableStream({
+    pull: (controller) => controller.error(Error("due to timeout")),
+  });
+  t.mock.method(globalThis, "fetch", async () => new Response(body));
+  assert.deepEqual(await readSource(".", "https://example.com/a"), {
+    error: "could not reach example.com: due to timeout",
+  });
 });

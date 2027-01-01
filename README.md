@@ -22,6 +22,8 @@ node src/cli.js demo
 node src/cli.js demo --json
 ```
 
+To give it to your agent as a skill, run `npx skills add deepsearchapp/agent-watch` in your project.
+
 [Agent instructions](SKILL.md) · [MIT](LICENSE) · Built by [DeepSearch](https://deepsearch.app)
 
 ## Keep a local inbox
@@ -78,14 +80,17 @@ Save an array like this in a new JSON file. Each citation identifies the passage
 | --- | --- | --- |
 | `changes` | Omit | The selected value or its type changes |
 | `eq` | String, number or boolean | Equality fails or returns |
+| `lt` | Number or decimal in quotes | Value reaches the target or rises above it, or returns below it |
 | `lte` | Number or decimal in quotes | Value rises above the target or returns to it or below |
+| `gt` | Number or decimal in quotes | Value drops to the target or falls below it, or returns above it |
 | `gte` | Number or decimal in quotes | Value falls below the target or returns to it or above |
 
 - Supply 1–100 subscriptions with unique IDs of 1–64 letters (ASCII), digits, underscores or hyphens. Each distinct source string is read once per poll.
 - Choose a JSON Pointer such as `/plans/name=Pro/limit`. In a list, `name=Pro` stands for the one entry whose `name` is `Pro`. If none or several match, the result is `unknown`. A position such as `/plans/0/limit` works too, but another entry can move there. Escape a slash as `~1` and a tilde as `~0`. Pick a stable field with known units.
-- Use ordinary UTF-8 JSON files up to 1 MiB. Paths are relative to the watch file and must stay beneath its directory. Strings must be nonblank, up to 512 UTF-16 units without control or formatting characters. Numbers use JavaScript precision up to ±(2⁵³ − 1). Prefer integer cents. Avoid duplicate keys since JSON parsing retains the last value.
+- Use ordinary UTF-8 JSON files up to 16 MiB. Paths are relative to the watch file and must stay beneath its directory. Strings must be nonblank, up to 512 UTF-16 units without control or formatting characters. Numbers use JavaScript precision up to ±(2⁵³ − 1). Prefer integer cents. Avoid duplicate keys since JSON parsing retains the last value.
+- Edit the list whenever you need to. A subscription keeps its history as long as its `id`, `source`, `pointer`, `rule` and `target` stay the same. If one of them changes, the next check is its first. Alerts from before the edit stay in the queue until you acknowledge them.
 - Write the target the way the source writes the value. Many shops give prices as text like `"16.99"`. Compare those with `"target": "20.00"` instead of `20`.
-- HTTPS requires a reviewed, canonical URL with no credentials, port, query or fragment. Repeat `--allow HOST` for each exact hostname on every check. Only HTTP 200 is read. Redirects are disabled. Requests time out after 10 seconds each and run sequentially. Public APIs can rate-limit you.
+- HTTPS requires a reviewed, canonical URL with no credentials, port, query or fragment. Repeat `--allow HOST` for each exact hostname on every check. Only HTTP 200 is read. Redirects are not followed, but the result names the new address so that you can review it and put it in the list. Requests time out after 10 seconds each and run sequentially. Public APIs can rate-limit you.
 
 ## Read the output
 
@@ -99,7 +104,7 @@ Use `--json` for a single object. `checks[].after` gives the current status and 
 
 Use a trusted local directory. The file `FILE.watch-state` contains citations, source locations, selected values and unacknowledged events in plaintext. Keep it out of Git and shared logs. A checksum detects accidental edits. Anyone who can rewrite local files can also rewrite that checksum.
 
-Writes use a temporary file and rename. If another writer holds `FILE.watch-state.lock`, retry later. A check that was stopped halfway leaves its lock behind. The next one replaces it. If the lock came from another machine or container, that takes 20 minutes. Keep a backup. Losing state resets the baseline and alert numbers. Review and acknowledge events regularly to bound disk use. When changing subscriptions, keep the old file and its queue together and start a new filename. Even reordering the list or its keys can invalidate the old state.
+Writes use a temporary file and rename. If another writer holds `FILE.watch-state.lock`, retry later. A check that was stopped halfway leaves its lock behind. The next one replaces it. If the lock came from another machine or container, that takes 20 minutes. Keep a backup. Losing state resets the baseline and alert numbers. Review and acknowledge events regularly to bound disk use.
 
 Review every path and host yourself. The allowlist is an opt-in for trusted destinations. It does not filter DNS answers or isolate internal networks. Requests go through the proxy in `HTTPS_PROXY` if there is one. If a cloud session limits network access, allow each host there too. Remote hosts receive your request and IP address. Avoid secrets in paths and inputs. The tool checks only the selected fields. It cannot validate source accuracy, currency, geography, exceptions or the wording of a claim.
 
