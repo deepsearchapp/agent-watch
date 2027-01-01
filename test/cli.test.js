@@ -13,9 +13,11 @@ import {
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { setTimeout } from "node:timers/promises";
+import { promisify } from "node:util";
 
 const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 function setup(t) {
@@ -195,5 +197,45 @@ test(
     rmSync(source);
     symlinkSync(cli, source);
     assert.match(call(3, "check", file).checks[0].after.reason, /outside/);
+  },
+);
+const needsProxySupport =
+  !process.allowedNodeEnvironmentFlags.has("--use-env-proxy") &&
+  "needs Node.js 22.21";
+test(
+  "the proxy from the environment is used, and a blocked host is named",
+  { skip: needsProxySupport },
+  async (t) => {
+    const { file, example } = setup(t);
+    const [watch] = JSON.parse(example("live"));
+    writeFileSync(
+      file,
+      JSON.stringify([{ ...watch, source: "https://shop.example/a.json" }]),
+    );
+    const asked = [];
+    const proxy = createServer().on("connect", (request, socket) => {
+      asked.push(request.url);
+      socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+    });
+    await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    const address = "127.0.0.1:" + proxy.address().port;
+    const env = {
+      ...process.env,
+      https_proxy: address,
+      HTTPS_PROXY: address,
+      no_proxy: "",
+      NO_PROXY: "",
+      NODE_USE_ENV_PROXY: "",
+    };
+    const args = [cli, "check", file, "--allow", "shop.example", "--json"];
+    const run = promisify(execFile)(process.execPath, args, { env });
+    const { code, stdout } = await run.catch((error) => error);
+    proxy.close();
+    assert.deepEqual(asked, ["shop.example:443"]);
+    assert.equal(code, 3);
+    assert.match(
+      JSON.parse(stdout).checks[0].after.reason,
+      /^could not reach shop\.example: .*403/,
+    );
   },
 );
