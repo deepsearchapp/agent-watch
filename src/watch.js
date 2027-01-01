@@ -87,19 +87,35 @@ export function validate(list) {
   return list;
 }
 
+const has = (value, key) =>
+  value !== null &&
+  typeof value === "object" &&
+  Object.hasOwn(value, key) &&
+  (!Array.isArray(value) || /^(0|[1-9]\d*)$/.test(key));
+
+// In a list, sku=pro stands for the one entry whose sku is pro.
+function step(value, key) {
+  const named = Array.isArray(value) && /^([^=]+)=(.*)$/.exec(key);
+  if (!named) {
+    if (!has(value, key)) throw Error("missing field");
+    return value[key];
+  }
+  const [, field, name] = named;
+  const found = value.filter(
+    (entry) =>
+      has(entry, field) &&
+      scalar(entry[field]) &&
+      String(entry[field]) === name,
+  );
+  if (found.length !== 1)
+    throw Error(found.length ? "several matching entries" : "missing entry");
+  return found[0];
+}
+
 function select(document, pointer) {
   let value = document;
-  for (const segment of pointer.slice(1).split("/")) {
-    const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
-    if (
-      !value ||
-      typeof value !== "object" ||
-      !Object.hasOwn(value, key) ||
-      (Array.isArray(value) && !/^(0|[1-9]\d*)$/.test(key))
-    )
-      throw Error("missing field");
-    value = value[key];
-  }
+  for (const segment of pointer.slice(1).split("/"))
+    value = step(value, segment.replaceAll("~1", "/").replaceAll("~0", "~"));
   if (!scalar(value) || (typeof value === "string" && !short(value)))
     throw Error("invalid value");
   return value;
