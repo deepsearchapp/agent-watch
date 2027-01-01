@@ -1,0 +1,18 @@
+[
+  {
+    "id": "starter",
+    "citation": "Buying guide §2 — The $45 starter kit ships free.",
+    "source": "store.json",
+    "pointer": "/shipping/freeFromUSD",
+    "rule": "lte",
+    "target": 45
+  },
+  {
+    "id": "bundle",
+    "citation": "FAQ §4 — The $60 bundle ships free.",
+    "source": "store.json",
+    "pointer": "/shipping/freeFromUSD",
+    "rule": "lte",
+    "target": 60
+  }
+]

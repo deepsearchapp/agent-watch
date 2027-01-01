@@ -1,0 +1,4 @@
+node_modules/
+*.tgz
+*.watch-state*
+.DS_Store

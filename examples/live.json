@@ -1,0 +1,9 @@
+[
+  {
+    "id": "detective",
+    "citation": "Agent Detective setup guide — check the pinned release",
+    "source": "https://api.github.com/repos/deepsearchapp/agent-detective/releases/latest",
+    "pointer": "/tag_name",
+    "rule": "changes"
+  }
+]

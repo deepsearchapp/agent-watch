@@ -1,0 +1,173 @@
+import { createHash } from "node:crypto";
+
+const scalar = (x) =>
+  ["string", "boolean"].includes(typeof x) ||
+  (typeof x === "number" &&
+    Number.isFinite(x) &&
+    Math.abs(x) <= Number.MAX_SAFE_INTEGER);
+const short = (s) =>
+  typeof s === "string" &&
+  s.trim() &&
+  s.length <= 512 &&
+  !/[\p{Cc}\p{Cf}]/u.test(s);
+
+export function validate(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 100)
+    throw Error("Supply an array of 1 to 100 subscriptions.");
+  const ids = new Set();
+  for (const [i, item] of list.entries()) {
+    const bad = (reason) => {
+      throw Error("Subscription " + (i + 1) + " — " + reason);
+    };
+    if (
+      !item ||
+      typeof item !== "object" ||
+      Object.keys(item).some(
+        (key) =>
+          !["id", "citation", "source", "pointer", "rule", "target"].includes(
+            key,
+          ),
+      )
+    )
+      bad("unexpected fields");
+    const { id, citation, source, pointer, rule, target } = item;
+    if (!short(id) || !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || ids.has(id))
+      bad("invalid or duplicate id");
+    ids.add(id);
+    if (!short(citation) || !short(source))
+      bad("supply a short citation and source");
+    if (source.startsWith("https://")) {
+      let url;
+      try {
+        url = new URL(source);
+      } catch {
+        bad("invalid URL");
+      }
+      if (
+        !url ||
+        url.username ||
+        url.password ||
+        url.port ||
+        /[?#\\]/.test(source) ||
+        url.href !== source
+      )
+        bad(
+          "use a canonical HTTPS URL without credentials, query, port or fragment",
+        );
+    } else if (
+      source.startsWith("/") ||
+      /[:\\]/.test(source) ||
+      source.split("/").includes("..")
+    ) {
+      bad("use a relative path below the watch file or an HTTPS URL");
+    }
+    if (
+      !short(pointer) ||
+      !pointer.startsWith("/") ||
+      /~(?![01])/.test(pointer)
+    )
+      bad("use a JSON Pointer such as /shipping/freeFromUSD");
+    if (rule === "changes" && target === undefined) continue;
+    if (
+      rule === "eq" &&
+      scalar(target) &&
+      (typeof target !== "string" || short(target))
+    )
+      continue;
+    if (
+      ["lte", "gte"].includes(rule) &&
+      typeof target === "number" &&
+      scalar(target)
+    )
+      continue;
+    bad(
+      "use changes alone, eq with a scalar, or lte/gte with a numeric target",
+    );
+  }
+  return list;
+}
+
+function select(document, pointer) {
+  let value = document;
+  for (const segment of pointer.slice(1).split("/")) {
+    const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
+    if (
+      !value ||
+      typeof value !== "object" ||
+      !Object.hasOwn(value, key) ||
+      (Array.isArray(value) && !/^(0|[1-9]\d*)$/.test(key))
+    )
+      throw Error("missing field");
+    value = value[key];
+  }
+  if (!scalar(value) || (typeof value === "string" && !short(value)))
+    throw Error("invalid value");
+  return value;
+}
+
+function observe(watch, result) {
+  if (result.error) return { status: "unknown", reason: result.error };
+  try {
+    const value = select(result.document, watch.pointer);
+    const { rule, target } = watch;
+    if (rule === "changes") return { status: "observed", value };
+    if (typeof value !== typeof target) throw Error("wrong type");
+    const matches =
+      rule === "eq"
+        ? value === target
+        : rule === "lte"
+          ? value <= target
+          : value >= target;
+    return { status: matches ? "passes" : "fails", value };
+  } catch (e) {
+    return { status: "unknown", reason: e.message };
+  }
+}
+
+function transition(before, after) {
+  if (after.status === "unknown")
+    return before?.status === "unknown" ? null : "unavailable";
+  if (!before) return after.status === "fails" ? "failed" : null;
+  if (before.status === "unknown") return "recovered";
+  if (after.status === "observed")
+    return before.value !== after.value ? "changed" : null;
+  if (before.status === after.status) return null;
+  return after.status === "fails" ? "failed" : "restored";
+}
+
+export function signature(list) {
+  return createHash("sha256").update(JSON.stringify(list)).digest("hex");
+}
+
+// Read each distinct source once. Every citation sees the same snapshot.
+export async function poll(list, previous, read, now) {
+  const sources = new Map();
+  for (const { source } of list) {
+    if (!sources.has(source)) sources.set(source, await read(source));
+  }
+  const pending = [...(previous?.pending ?? [])];
+  let sequence = previous?.sequence ?? 0;
+  const checks = list.map((watch, index) => {
+    const before = previous?.checks[index]?.after ?? null;
+    const after = observe(watch, sources.get(watch.source));
+    const event = transition(before, after);
+    if (event)
+      pending.push({
+        number: ++sequence,
+        time: now,
+        event,
+        ...watch,
+        before,
+        after,
+      });
+    return { ...watch, after };
+  });
+  return {
+    version: 1,
+    config: signature(list),
+    checkedAt: now,
+    checks,
+    sequence,
+    pending,
+  };
+}

@@ -1,0 +1,133 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+  existsSync,
+  symlinkSync,
+  statSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+
+const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), "agent-watch-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "watches.json");
+  const state = file + ".watch-state";
+  const source = join(dir, "store.json");
+  const example = (name) =>
+    readFileSync(new URL("../examples/" + name + ".json", import.meta.url));
+  writeFileSync(file, example("watches"));
+  const price = (value) =>
+    writeFileSync(source, JSON.stringify({ shipping: { freeFromUSD: value } }));
+  price(35);
+  const call = (code, ...args) => {
+    const out = spawnSync(process.execPath, [cli, ...args, "--json"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    assert.equal(out.status, code, out.stdout + out.stderr);
+    assert.equal(out.stderr, "");
+    return JSON.parse(out.stdout);
+  };
+  return { call, file, state, price, source, example };
+}
+test("demo shows exactly the affected citation without writing state", (t) => {
+  const { call, state } = setup(t);
+  const demo = call(0, "demo");
+  assert.deepEqual(
+    demo.pending.map((a) => a.id),
+    ["starter"],
+  );
+  assert.equal(existsSync(state), false);
+});
+test("pending survives repeats and can be acknowledged offline", (t) => {
+  const { call, file, state, price, source } = setup(t);
+  call(0, "check", file);
+  if (process.platform !== "win32")
+    assert.equal(statSync(state).mode & 0o777, 0o600);
+  price(50);
+  const a = call(2, "check", file);
+  const repeated = call(2, "check", file);
+  assert.deepEqual(repeated.pending, a.pending);
+  rmSync(source);
+  assert.deepEqual(call(2, "inbox", file), repeated);
+  assert.deepEqual(call(0, "ack", file, "1").pending, []);
+  call(1, "ack", file, "1");
+  price(55);
+  assert.equal(call(0, "check", file).checks[0].after.status, "fails");
+  price(35);
+  assert.equal(call(2, "check", file).pending[0].number, 2);
+});
+test("ack one leaves the other alert intact", (t) => {
+  const { call, file, price } = setup(t);
+  price(61);
+  call(2, "check", file);
+  assert.deepEqual(
+    call(0, "ack", file, "2").pending.map((a) => a.number),
+    [1],
+  );
+});
+test("bad JSON triggers one unavailable event per rule, then recovery", (t) => {
+  const { call, file, price, source } = setup(t);
+  writeFileSync(source, "{");
+  call(3, "check", file);
+  assert.equal(call(3, "check", file).pending.length, 2);
+  price(45);
+  assert.equal(call(2, "check", file).pending[2].event, "recovered");
+});
+test("a competing writer cannot overwrite state or remove the lock", (t) => {
+  const { call, file, state } = setup(t);
+  call(0, "check", file);
+  const old = readFileSync(state);
+  writeFileSync(state + ".lock", "busy");
+  assert.match(call(1, "check", file).error, /busy/);
+  assert.deepEqual(readFileSync(state), old);
+  assert.ok(existsSync(state + ".lock"));
+  call(0, "inbox", file);
+});
+test("changed subscriptions cannot reinterpret the queue", (t) => {
+  const { call, file, example } = setup(t);
+  call(0, "check", file);
+  writeFileSync(file, example("live"));
+  assert.match(call(1, "check", file).error, /changed/);
+});
+test("accidental state edits do not silently reset alerts", (t) => {
+  const { call, file, state } = setup(t);
+  call(0, "check", file);
+  writeFileSync(state, readFileSync(state, "utf8").replace("starter", "other"));
+  assert.match(call(1, "check", file).error, /Damaged/);
+});
+test("no implicit host access or state creation", (t) => {
+  const { call, file, state, example } = setup(t);
+  writeFileSync(file, example("live"));
+  assert.match(call(1, "check", file, "--allow", "github.com").error, /allow/);
+  assert.equal(existsSync(state), false);
+});
+test("missing state and invalid arguments return JSON errors", (t) => {
+  const { call, file } = setup(t);
+  for (const args of [
+    ["inbox", file],
+    ["check"],
+    ["ack", file, "0"],
+    ["check", file, "--allow"],
+    ["unknown"],
+  ])
+    assert.ok(call(1, ...args).error);
+});
+test(
+  "local symlinks cannot select a file outside the directory",
+  { skip: process.platform === "win32" },
+  (t) => {
+    const { call, file, source } = setup(t);
+    rmSync(source);
+    symlinkSync(cli, source);
+    assert.match(call(3, "check", file).checks[0].after.reason, /outside/);
+  },
+);
