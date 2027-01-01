@@ -5,6 +5,9 @@ const scalar = (x) =>
   (typeof x === "number" &&
     Number.isFinite(x) &&
     Math.abs(x) <= Number.MAX_SAFE_INTEGER);
+// A price such as "16.99", as most shops give it.
+const decimal = (x) =>
+  typeof x === "string" && /^-?\d+(\.\d+)?$/.test(x) && scalar(Number(x));
 const short = (s) =>
   typeof s === "string" &&
   s.trim() &&
@@ -76,12 +79,11 @@ export function validate(list) {
       continue;
     if (
       ["lte", "gte"].includes(rule) &&
-      typeof target === "number" &&
-      scalar(target)
+      ((typeof target === "number" && scalar(target)) || decimal(target))
     )
       continue;
     bad(
-      "use changes alone, eq with a scalar, or lte/gte with a numeric target",
+      "use changes alone, eq with a scalar, or lte/gte with a number or a decimal in quotes",
     );
   }
   return list;
@@ -111,13 +113,16 @@ function observe(watch, result) {
     const value = select(result.document, watch.pointer);
     const { rule, target } = watch;
     if (rule === "changes") return { status: "observed", value };
-    if (typeof value !== typeof target) throw Error("wrong type");
+    if (typeof value !== typeof target)
+      throw Error("wrong type (" + typeof value + ")");
+    if (rule !== "eq" && typeof value === "string" && !decimal(value))
+      throw Error("not a decimal");
     const matches =
       rule === "eq"
         ? value === target
         : rule === "lte"
-          ? value <= target
-          : value >= target;
+          ? Number(value) <= Number(target)
+          : Number(value) >= Number(target);
     return { status: matches ? "passes" : "fails", value };
   } catch (e) {
     return { status: "unknown", reason: e.message };
