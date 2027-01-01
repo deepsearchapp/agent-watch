@@ -43,7 +43,7 @@ async function remote(source) {
     const response = await fetch(source, {
       headers: {
         accept: "application/json, text/html;q=0.9",
-        "user-agent": "agent-watch/1.2",
+        "user-agent": "agent-watch/1.3",
       },
       redirect: "manual",
       credentials: "omit",
