@@ -91,7 +91,7 @@ Save an array like this in a new JSON file. Each citation identifies the passage
 Use `--json` for a single object. `checks[].after` gives the current status and value or reason. `pending[]` gives each alert's number, time, event, citation, source, pointer, rule and before/after readings. Times refer to the start of a poll. The demo uses fixed labels.
 
 - A failed first comparison alerts immediately. Repeated failures stay quiet until the result changes. Events are `failed`, `restored` or `changed`.
-- A missing field, unreadable source, null, invalid value or comparison type mismatch produces `unknown` and one `unavailable` alert per affected subscription. The first valid reading after that emits `recovered`. Inspect the new result, which may still fail. The previous valid value may be unavailable after an outage.
+- A missing field, unreadable source, null, invalid value or comparison type mismatch produces `unknown` and one `unavailable` alert per affected subscription. The first valid reading after that emits `recovered`. Inspect the new result, which may still fail. `lastValid` holds the reading from before the outage, so compare the two to see whether the value changed in between.
 - `check` and `inbox` exit **3** for any current unknown, otherwise **2** for pending alerts or **0** for an empty queue. An empty queue can include acknowledged failures. Inspect every check before relying on a claim. Successful `demo` and `ack` exit **0**. Errors exit **1** with an `error` field in JSON mode.
 
 ## Storage and trust

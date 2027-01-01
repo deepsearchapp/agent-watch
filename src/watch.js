@@ -148,19 +148,28 @@ export async function poll(list, previous, read, now) {
   const pending = [...(previous?.pending ?? [])];
   let sequence = previous?.sequence ?? 0;
   const checks = list.map((watch, index) => {
-    const before = previous?.checks[index]?.after ?? null;
+    const check = previous?.checks[index];
+    const before = check?.after ?? null;
     const after = observe(watch, sources.get(watch.source));
     const event = transition(before, after);
+    // An outage must not hide that the value changed in the meantime.
+    const valid = before?.status === "unknown" ? check.lastValid : before;
+    const lastValid = valid ? { lastValid: valid } : {};
     if (event)
       pending.push({
         number: ++sequence,
         time: now,
         event,
         ...watch,
+        ...(event === "recovered" ? lastValid : {}),
         before,
         after,
       });
-    return { ...watch, after };
+    return {
+      ...watch,
+      ...(after.status === "unknown" ? lastValid : {}),
+      after,
+    };
   });
   return {
     version: 1,

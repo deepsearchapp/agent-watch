@@ -66,6 +66,18 @@ test("a source outage and its recovery each alert once", async () => {
   assert.deepEqual(events(state), ["unavailable", "recovered"]);
   assert.equal(state.pending[1].after.status, "fails");
 });
+test("a recovery keeps the last reading from before the outage", async () => {
+  let state;
+  for (const n of ["v1", null, null, "v2"]) state = await step(n, state, raw);
+  assert.deepEqual(events(state), ["unavailable", "recovered"]);
+  const lastValid = { status: "observed", value: "v1" };
+  assert.deepEqual(state.pending[1].lastValid, lastValid);
+  assert.equal("lastValid" in state.checks[0], false);
+  for (const n of [null, "v2"]) state = await step(n, state, raw);
+  assert.equal(state.pending[3].lastValid.value, "v2");
+  state = await step("v1", await step(null, null, raw), raw);
+  assert.equal("lastValid" in state.pending[1], false);
+});
 test("unsafe values and type mismatches cannot pass", async () => {
   for (const n of [
     "35",
