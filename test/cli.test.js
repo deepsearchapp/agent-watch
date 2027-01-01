@@ -85,6 +85,12 @@ test("bad JSON triggers one unavailable event per rule, then recovery", (t) => {
   price(45);
   assert.equal(call(2, "check", file).pending[2].event, "recovered");
 });
+test("files that Windows PowerShell saved as UTF-16 are read", (t) => {
+  const { call, file, source } = setup(t);
+  for (const path of [file, source])
+    writeFileSync(path, "\ufeff" + readFileSync(path, "utf8"), "utf16le");
+  assert.equal(call(0, "check", file).checks[0].after.value, 35);
+});
 test("the inbox shows what changed during an outage", (t) => {
   const { call, file, price, source } = setup(t);
   call(0, "check", file);
