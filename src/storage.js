@@ -29,7 +29,7 @@ async function local(path) {
 async function remote(source) {
   try {
     const response = await fetch(source, {
-      headers: { accept: "application/json", "user-agent": "agent-watch/1.1" },
+      headers: { accept: "application/json", "user-agent": "agent-watch/1.2" },
       redirect: "manual",
       credentials: "omit",
       signal: AbortSignal.timeout(10000),
