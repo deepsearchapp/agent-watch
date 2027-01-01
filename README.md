@@ -101,7 +101,7 @@ Use a trusted local directory. The file `FILE.watch-state` contains citations, s
 
 Writes use a temporary file and rename. If another writer holds `FILE.watch-state.lock`, retry later. A check that was stopped halfway leaves its lock behind. The next one replaces it. If the lock came from another machine or container, that takes 20 minutes. Keep a backup. Losing state resets the baseline and alert numbers. Review and acknowledge events regularly to bound disk use. When changing subscriptions, keep the old file and its queue together and start a new filename. Even reordering the list or its keys can invalidate the old state.
 
-Review every path and host yourself. The allowlist is an opt-in for trusted destinations. It does not filter DNS answers or isolate internal networks. Remote hosts receive your request and IP address. Avoid secrets in paths and inputs. The tool checks only the selected fields. It cannot validate source accuracy, currency, geography, exceptions or the wording of a claim.
+Review every path and host yourself. The allowlist is an opt-in for trusted destinations. It does not filter DNS answers or isolate internal networks. Requests go through the proxy in `HTTPS_PROXY` if there is one. If a cloud session limits network access, allow each host there too. Remote hosts receive your request and IP address. Avoid secrets in paths and inputs. The tool checks only the selected fields. It cannot validate source accuracy, currency, geography, exceptions or the wording of a claim.
 
 ## Install from a release
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "./proxy.js";
 import { readFile } from "node:fs/promises";
 import { run } from "./storage.js";
 import { validate, poll } from "./watch.js";

@@ -27,12 +27,25 @@ async function local(path) {
 }
 
 async function remote(source) {
-  const response = await fetch(source, {
-    headers: { accept: "application/json", "user-agent": "agent-watch/1.1" },
-    redirect: "error",
-    credentials: "omit",
-    signal: AbortSignal.timeout(10000),
-  });
+  let response;
+  try {
+    response = await fetch(source, {
+      headers: { accept: "application/json", "user-agent": "agent-watch/1.1" },
+      redirect: "error",
+      credentials: "omit",
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (error) {
+    // Node.js only says "fetch failed". The reason is behind it, such as a proxy that blocks the host.
+    while (error.cause) error = error.cause;
+    return {
+      error:
+        "could not reach " +
+        new URL(source).host +
+        ": " +
+        (error.message || error.code),
+    };
+  }
   if (response.status !== 200 || !response.body) {
     await response.body?.cancel();
     return { error: "HTTP " + response.status };
