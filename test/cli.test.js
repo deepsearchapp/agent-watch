@@ -256,3 +256,45 @@ test("a proxy that answers in place of the host is recognized", (t) => {
     "could not reach api.github.com: a proxy blocked the request",
   );
 });
+test(
+  "a check ends with its answer or when it is stopped, even if the proxy never answers",
+  { skip: needsProxySupport },
+  async (t) => {
+    const { file, example } = setup(t);
+    writeFileSync(file, example("live"));
+    const proxy = createServer().on("connect", (request, socket) => {
+      socket.on("error", () => {});
+      t.after(() => socket.destroy());
+    });
+    await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    t.after(() => proxy.close());
+    const address = "127.0.0.1:" + proxy.address().port;
+    const env = {
+      ...process.env,
+      https_proxy: address,
+      HTTPS_PROXY: address,
+      no_proxy: "",
+      NO_PROXY: "",
+      NODE_USE_ENV_PROXY: "",
+    };
+    const args = [cli, "check", file, "--allow", "api.github.com", "--json"];
+    const soon =
+      "data:text/javascript,const{timeout}=AbortSignal;AbortSignal.timeout=()=>timeout.call(AbortSignal,500)";
+    const run = promisify(execFile)(
+      process.execPath,
+      ["--import", soon, ...args],
+      { env, timeout: 10000 },
+    );
+    const { code, stdout } = await run.catch((error) => error);
+    assert.equal(code, 3);
+    assert.match(JSON.parse(stdout).checks[0].after.reason, /due to timeout/);
+
+    // Windows can't replace one process with another, so there the second one goes on for a while.
+    if (process.platform === "win32") return;
+    const child = spawn(process.execPath, args, { env });
+    await once(proxy, "connect");
+    child.kill("SIGKILL");
+    // The output stays open as long as any process can write to it.
+    await once(child, "close", { signal: AbortSignal.timeout(5000) });
+  },
+);
