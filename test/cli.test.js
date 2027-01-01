@@ -8,11 +8,14 @@ import {
   existsSync,
   symlinkSync,
   statSync,
+  utimesSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { setTimeout } from "node:timers/promises";
 
 const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 function setup(t) {
@@ -91,6 +94,43 @@ test("a competing writer cannot overwrite state or remove the lock", (t) => {
   assert.deepEqual(readFileSync(state), old);
   assert.ok(existsSync(state + ".lock"));
   call(0, "inbox", file);
+});
+test("a lock left behind is replaced, one in use is not", async (t) => {
+  const { call, file, state, example } = setup(t);
+  const lock = state + ".lock";
+  const stuck =
+    "data:text/javascript,globalThis.fetch=()=>new Promise(()=>setInterval(()=>{},9))";
+  writeFileSync(file, example("live"));
+  const check = spawn(process.execPath, [
+    ...["--import", stuck, cli, "check", file],
+    ...["--allow", "api.github.com"],
+  ]);
+  t.after(() => check.kill("SIGKILL"));
+  while (check.exitCode === null && !existsSync(lock)) await setTimeout(10);
+  assert.match(call(1, "ack", file, "1").error, /busy/);
+  const owner = readFileSync(lock, "utf8");
+  check.kill("SIGKILL");
+  await once(check, "exit");
+  assert.match(call(1, "ack", file, "1").error, /Run check first/);
+  assert.equal(existsSync(lock), false);
+
+  writeFileSync(file, example("watches"));
+  const running = owner.replace(check.pid, process.pid);
+  for (const [name, age, code] of [
+    [running, uptime() / 2, 1],
+    [running, uptime() + 60, 0],
+    ["1 another-machine", 0, 1],
+    ["1 another-machine", 21 * 60, 0],
+    ["", 0, 1],
+    ["", 21 * 60, 0],
+  ]) {
+    writeFileSync(lock, name);
+    const time = Date.now() / 1000 - age;
+    utimesSync(lock, time, time);
+    call(code, "check", file);
+    assert.equal(existsSync(lock), code === 1);
+    assert.equal(existsSync(lock + ".next"), false);
+  }
 });
 test("changed subscriptions cannot reinterpret the queue", (t) => {
   const { call, file, example } = setup(t);

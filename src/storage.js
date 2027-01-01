@@ -1,12 +1,13 @@
 import {
   readFile,
+  readlink,
   realpath,
   stat,
   writeFile,
   rename,
   unlink,
-  open,
 } from "node:fs/promises";
+import { hostname, uptime } from "node:os";
 import { resolve, dirname, relative, isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
 import { poll, signature, validate } from "./watch.js";
@@ -105,6 +106,56 @@ async function save(path, data) {
   }
 }
 
+// A lock names its process, so that one left behind differs from one in use.
+// Containers can share a hostname but number their processes separately.
+async function owner(pid) {
+  const container = await readlink("/proc/self/ns/pid").catch(() => "");
+  return [pid, container, hostname()].join(" ");
+}
+
+async function abandoned(lock) {
+  const name = await readFile(lock, "utf8");
+  const pid = parseInt(name, 10);
+  const age = (Date.now() - (await stat(lock)).mtimeMs) / 1000;
+  // Another machine, another container or an older version made it. With 10
+  // seconds for each of 100 sources, no check takes 20 minutes.
+  if (name !== (await owner(pid))) return age > 20 * 60;
+  // Since a restart, another process may have the same number.
+  if (pid === process.pid || age > uptime()) return true;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (e) {
+    // It may just have finished, and the lock may be a new one by now.
+    return e.code === "ESRCH" && (await readFile(lock, "utf8")) === name;
+  }
+}
+
+async function acquire(lock) {
+  const create = async (path) =>
+    writeFile(path, await owner(process.pid), { mode: 0o600, flag: "wx" });
+  try {
+    return await create(lock);
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+  }
+  const busy = Error(
+    "Watch file busy. Check for a running writer or a stale lock.",
+  );
+  // Only the writer that creates this file may replace the lock.
+  const next = lock + ".next";
+  await create(next).catch(() => {
+    throw busy;
+  });
+  try {
+    if (await abandoned(lock)) return await rename(next, lock);
+  } catch {
+    // The lock is gone by now or can't be replaced.
+  }
+  await unlink(next).catch(() => {});
+  throw busy;
+}
+
 export async function run(command, file, number, allowed) {
   const config = await realpath(file);
   const root = dirname(config);
@@ -117,19 +168,9 @@ export async function run(command, file, number, allowed) {
   validate(list);
   const path = config + ".watch-state";
   const lock = path + ".lock";
-  let handle;
+  const writes = command !== "inbox";
+  if (writes) await acquire(lock);
   try {
-    if (command !== "inbox") {
-      try {
-        handle = await open(lock, "wx", 0o600);
-      } catch (e) {
-        if (e.code === "EEXIST")
-          throw Error(
-            "Watch file busy. Check for a running writer or a stale lock.",
-          );
-        throw e;
-      }
-    }
     let state = await load(path, list);
     if (command === "check") {
       for (const { source } of list) {
@@ -153,12 +194,9 @@ export async function run(command, file, number, allowed) {
       if (index === -1) throw Error("No pending alert with that number.");
       state.pending.splice(index, 1);
     }
-    if (handle) await save(path, state);
+    if (writes) await save(path, state);
     return state;
   } finally {
-    if (handle) {
-      await handle.close();
-      await unlink(lock);
-    }
+    if (writes) await unlink(lock);
   }
 }
