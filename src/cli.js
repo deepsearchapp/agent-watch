@@ -132,4 +132,7 @@ main().catch((error) => {
   if (json) console.log(JSON.stringify({ error: message }));
   else console.error(message);
   process.exitCode = 1;
+}).finally(() => {
+  // A proxy can keep the connection of a request that timed out for minutes, and Node.js would wait for that.
+  process.stdout.write("", () => process.exit());
 });
