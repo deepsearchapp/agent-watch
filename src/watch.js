@@ -132,6 +132,60 @@ function select(document, pointer) {
   return value;
 }
 
+// Fields that name an entry of a list. The first one in the list of facts on a web page is @type.
+const names =
+  "id _id uuid guid sku slug key code symbol identifier name title @type url uri @id".split(
+    " ",
+  );
+// People paste a pointer into a JSON file, so a name has no quotation mark or backslash.
+const plain = /^[^=]+=[\p{L}\p{M}\p{N} _.:,+/#?=%@&()!*'–—-]{1,100}$/u;
+
+function namesIn(list, fields) {
+  const named = (entry, key) =>
+    has(entry, key) && scalar(entry[key]) ? key + "=" + entry[key] : "";
+  const count = new Map();
+  for (const entry of list)
+    for (const key of Object.keys(entry ?? {})) {
+      const name = named(entry, key);
+      count.set(name, (count.get(name) ?? 0) + 1);
+    }
+  return (entry, position) => {
+    if (!entry || typeof entry !== "object") return position;
+    const keys = Object.keys(entry);
+    return (
+      fields
+        .map((field) => keys.find((key) => key.toLowerCase() === field))
+        // Without such a field, an entry often starts with its name, like {"cycle":"22","eol":…}.
+        .concat(typeof entry[keys[0]] === "string" ? keys[0] : [])
+        .map((key) => named(entry, key))
+        .find((name) => count.get(name) === 1 && plain.test(name)) ?? position
+    );
+  };
+}
+
+// Every value that a subscription can watch, with a pointer that stays when a list changes its order.
+export function values(document) {
+  const found = [];
+  const visit = (value, pointer) => {
+    if (scalar(value)) {
+      if (short(pointer) && (typeof value !== "string" || short(value)))
+        found.push({ pointer, value });
+    } else if (value && typeof value === "object" && pointer.length < 512) {
+      const fields = value === document ? ["@type", ...names] : names;
+      const nameOf = Array.isArray(value) && namesIn(value, fields);
+      for (const [key, item] of Object.entries(value)) {
+        const part = nameOf ? nameOf(item, key) : key;
+        visit(
+          item,
+          pointer + "/" + part.replaceAll("~", "~0").replaceAll("/", "~1"),
+        );
+      }
+    }
+  };
+  visit(document, "");
+  return found;
+}
+
 function observe(watch, result) {
   if (result.error) return { status: "unknown", reason: result.error };
   try {

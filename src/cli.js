@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 import "./proxy.js";
 import { readFile } from "node:fs/promises";
-import { run } from "./storage.js";
-import { validate, poll } from "./watch.js";
+import { open, run } from "./storage.js";
+import { validate, values, poll } from "./watch.js";
 
 const usage = `Agent Watch · subscribe to changes in cited JSON facts
 
   agent-watch demo
+  agent-watch read SOURCE
   agent-watch check FILE [--allow HOST ...]
   agent-watch inbox FILE
   agent-watch ack FILE NUMBER
   agent-watch --version
 
-Add --json to any command. check polls once. inbox and ack work offline.
+Add --json to any command. read lists the values in a JSON source or a web page,
+each with its pointer. check polls once. inbox and ack work offline.
 Exit 0 clear, 1 usage/storage error, 2 pending alert, 3 unavailable source.
 demo and successful ack exit 0. Acknowledging never edits the source.`;
 
@@ -92,6 +94,17 @@ async function main() {
       await readFile(new URL("../package.json", import.meta.url)),
     );
     console.log(json ? JSON.stringify({ version }) : version);
+    return;
+  }
+  if (command === "read" && file && !rest.length) {
+    const { error, document } = await open(file);
+    if (error) process.exitCode = 3;
+    const found = error ? [] : values(document);
+    if (json) console.log(JSON.stringify(error ? { error } : { values: found }));
+    else if (error) console.error(error);
+    else
+      for (const { pointer, value } of found)
+        console.log(pointer + "   " + JSON.stringify(value));
     return;
   }
   const allowed = [];
