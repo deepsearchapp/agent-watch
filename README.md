@@ -105,11 +105,11 @@ Review every path and host yourself. The allowlist is an opt-in for trusted dest
 
 ## Install from a release
 
-Download the archive and SHA256SUMS from [v1.0.0](https://github.com/deepsearchapp/agent-watch/releases/tag/v1.0.0) into an empty directory.
+Download the archive and SHA256SUMS from [v1.1.0](https://github.com/deepsearchapp/agent-watch/releases/tag/v1.1.0) into an empty directory.
 
 ```sh
 grep 'tgz$' SHA256SUMS | shasum -a 256 -c -
-npm install --offline --ignore-scripts --no-audit --no-fund --prefix . ./deepsearchapp-agent-watch-1.0.0.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund --prefix . ./deepsearchapp-agent-watch-1.1.0.tgz
 ./node_modules/.bin/agent-watch demo
 ```
 
