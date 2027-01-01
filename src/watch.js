@@ -14,6 +14,28 @@ const short = (s) =>
   s.length <= 512 &&
   !/[\p{Cc}\p{Cf}]/u.test(s);
 
+// An address that can be a source, so it holds no credentials or query.
+export function canonical(source) {
+  if (!short(source) || !URL.canParse(source)) return false;
+  const url = new URL(source);
+  return (
+    url.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    !url.port &&
+    !/[?#\\]/.test(source) &&
+    url.href === source
+  );
+}
+
+const compare = {
+  eq: (value, target) => value === target,
+  lt: (value, target) => Number(value) < Number(target),
+  lte: (value, target) => Number(value) <= Number(target),
+  gt: (value, target) => Number(value) > Number(target),
+  gte: (value, target) => Number(value) >= Number(target),
+};
+
 export function validate(list) {
   if (!Array.isArray(list) || !list.length || list.length > 100)
     throw Error("Supply an array of 1 to 100 subscriptions.");
@@ -40,20 +62,7 @@ export function validate(list) {
     if (!short(citation) || !short(source))
       bad("supply a short citation and source");
     if (source.startsWith("https://")) {
-      let url;
-      try {
-        url = new URL(source);
-      } catch {
-        bad("invalid URL");
-      }
-      if (
-        !url ||
-        url.username ||
-        url.password ||
-        url.port ||
-        /[?#\\]/.test(source) ||
-        url.href !== source
-      )
+      if (!canonical(source))
         bad(
           "use a canonical HTTPS URL without credentials, query, port or fragment",
         );
@@ -78,12 +87,12 @@ export function validate(list) {
     )
       continue;
     if (
-      ["lte", "gte"].includes(rule) &&
+      ["lt", "lte", "gt", "gte"].includes(rule) &&
       ((typeof target === "number" && scalar(target)) || decimal(target))
     )
       continue;
     bad(
-      "use changes alone, eq with a scalar, or lte/gte with a number or a decimal in quotes",
+      "use changes alone, eq with a scalar, or lt/lte/gt/gte with a number or a decimal in quotes",
     );
   }
   return list;
@@ -133,13 +142,7 @@ function observe(watch, result) {
       throw Error("wrong type (" + typeof value + ")");
     if (rule !== "eq" && typeof value === "string" && !decimal(value))
       throw Error("not a decimal");
-    const matches =
-      rule === "eq"
-        ? value === target
-        : rule === "lte"
-          ? Number(value) <= Number(target)
-          : Number(value) >= Number(target);
-    return { status: matches ? "passes" : "fails", value };
+    return { status: compare[rule](value, target) ? "passes" : "fails", value };
   } catch (e) {
     return { status: "unknown", reason: e.message };
   }
@@ -160,6 +163,12 @@ export function signature(list) {
   return createHash("sha256").update(JSON.stringify(list)).digest("hex");
 }
 
+// The list can change between two checks. A reading belongs to what was read and compared, not to its place.
+const same = (check, watch) =>
+  ["id", "source", "pointer", "rule", "target"].every(
+    (key) => check[key] === watch[key],
+  );
+
 // Read each distinct source once. Every citation sees the same snapshot.
 export async function poll(list, previous, read, now) {
   const sources = new Map();
@@ -168,8 +177,8 @@ export async function poll(list, previous, read, now) {
   }
   const pending = [...(previous?.pending ?? [])];
   let sequence = previous?.sequence ?? 0;
-  const checks = list.map((watch, index) => {
-    const check = previous?.checks[index];
+  const checks = list.map((watch) => {
+    const check = previous?.checks.find((old) => same(old, watch));
     const before = check?.after ?? null;
     const after = observe(watch, sources.get(watch.source));
     const event = transition(before, after);
@@ -194,6 +203,7 @@ export async function poll(list, previous, read, now) {
   });
   return {
     version: 1,
+    // Version 1.1.3 and older refuse a state without it.
     config: signature(list),
     checkedAt: now,
     checks,

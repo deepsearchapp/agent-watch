@@ -154,10 +154,30 @@ test("a lock left behind is replaced, one in use is not", async (t) => {
   }
 });
 test("changed subscriptions cannot reinterpret the queue", (t) => {
-  const { call, file, example } = setup(t);
+  const { call, file, price } = setup(t);
+  const list = JSON.parse(readFileSync(file));
   call(0, "check", file);
-  writeFileSync(file, example("live"));
-  assert.match(call(1, "check", file).error, /changed/);
+  price(50);
+  const { pending } = call(2, "check", file);
+  const save = (edited) => writeFileSync(file, JSON.stringify(edited));
+  save([
+    { ...list[1], target: 40 },
+    { ...list[0], citation: "Corrected" },
+  ]);
+  assert.deepEqual(call(2, "inbox", file).pending, pending);
+  const edited = call(2, "check", file);
+  assert.deepEqual(edited.pending.slice(0, 1), pending);
+  assert.deepEqual(
+    edited.pending.map(({ id, target }) => [id, target]),
+    [
+      [list[0].id, list[0].target],
+      [list[1].id, 40],
+    ],
+  );
+  assert.equal(edited.checks[1].citation, "Corrected");
+  save([list[1]]);
+  call(0, "ack", file, "2");
+  assert.equal(call(2, "check", file).pending.length, 1);
 });
 test("accidental state edits do not silently reset alerts", (t) => {
   const { call, file, state } = setup(t);

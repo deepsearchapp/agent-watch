@@ -10,9 +10,9 @@ import {
 import { hostname, uptime } from "node:os";
 import { resolve, dirname, relative, isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
-import { poll, signature, validate } from "./watch.js";
+import { canonical, poll, signature, validate } from "./watch.js";
 
-const limit = 1024 * 1024;
+const limit = 16 * 1024 * 1024;
 const decode = (bytes) =>
   new TextDecoder(
     bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : "utf-8",
@@ -22,19 +22,36 @@ const decode = (bytes) =>
 async function local(path) {
   const info = await stat(path);
   if (!info.isFile() || info.size > limit)
-    throw Error("Expected a regular file up to 1 MiB.");
+    throw Error("Expected a regular file up to 16 MiB.");
   return decode(await readFile(path));
 }
 
 async function remote(source) {
-  let response;
   try {
-    response = await fetch(source, {
+    const response = await fetch(source, {
       headers: { accept: "application/json", "user-agent": "agent-watch/1.1" },
-      redirect: "error",
+      redirect: "manual",
       credentials: "omit",
       signal: AbortSignal.timeout(10000),
     });
+    if (response.status !== 200 || !response.body) {
+      await response.body?.cancel();
+      const error = "HTTP " + response.status;
+      const location = response.headers.get("location");
+      if (!location || !URL.canParse(location, source)) return { error };
+      const { href, host } = new URL(location, source);
+      return {
+        error: error + ", redirects to " + (canonical(href) ? href : host),
+      };
+    }
+    let total = 0;
+    const chunks = [];
+    for await (const chunk of response.body) {
+      total += chunk.length;
+      if (total > limit) return { error: "response exceeds 16 MiB" };
+      chunks.push(chunk);
+    }
+    return { bytes: Buffer.concat(chunks) };
   } catch (error) {
     // Node.js only says "fetch failed". The reason is behind it, such as a proxy that blocks the host.
     while (error.cause) error = error.cause;
@@ -46,18 +63,6 @@ async function remote(source) {
         (error.message || error.code),
     };
   }
-  if (response.status !== 200 || !response.body) {
-    await response.body?.cancel();
-    return { error: "HTTP " + response.status };
-  }
-  let total = 0;
-  const chunks = [];
-  for await (const chunk of response.body) {
-    total += chunk.length;
-    if (total > limit) return { error: "response exceeds 1 MiB" };
-    chunks.push(chunk);
-  }
-  return { raw: decode(Buffer.concat(chunks)) };
 }
 
 export async function readSource(root, source) {
@@ -66,7 +71,7 @@ export async function readSource(root, source) {
     if (source.startsWith("https://")) {
       const response = await remote(source);
       if (response.error) return response;
-      raw = response.raw;
+      raw = decode(response.bytes);
     } else {
       const file = await realpath(resolve(root, source));
       const path = relative(root, file);
@@ -84,7 +89,7 @@ export async function readSource(root, source) {
   }
 }
 
-async function load(path, list) {
+async function load(path) {
   let raw;
   try {
     raw = await readFile(path, "utf8");
@@ -101,10 +106,6 @@ async function load(path, list) {
   const { digest, ...data } = state ?? {};
   if (state?.version !== 1 || signature(data) !== digest)
     throw Error("Damaged watch state.");
-  if (state.config !== signature(list))
-    throw Error(
-      "Subscriptions changed. Restore the previous list or start a separate watch file.",
-    );
   return data;
 }
 
@@ -179,7 +180,7 @@ export async function run(command, file, number, allowed) {
   try {
     list = JSON.parse(await local(config));
   } catch {
-    throw Error("Expected a UTF-8 JSON watch file up to 1 MiB.");
+    throw Error("Expected a UTF-8 JSON watch file up to 16 MiB.");
   }
   validate(list);
   const path = config + ".watch-state";
@@ -187,7 +188,7 @@ export async function run(command, file, number, allowed) {
   const writes = command !== "inbox";
   if (writes) await acquire(lock);
   try {
-    let state = await load(path, list);
+    let state = await load(path);
     if (command === "check") {
       for (const { source } of list) {
         if (
