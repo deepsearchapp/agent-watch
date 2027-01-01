@@ -239,3 +239,20 @@ test(
     );
   },
 );
+test("a proxy that answers in place of the host is recognized", (t) => {
+  const { file, example } = setup(t);
+  writeFileSync(file, example("live"));
+  const blocked =
+    'data:text/javascript,globalThis.fetch=async()=>new Response("",{status:403,headers:{"x-deny-reason":"host_not_allowed"}})';
+  const args = [cli, "check", file, "--allow", "api.github.com", "--json"];
+  const { status, stdout } = spawnSync(
+    process.execPath,
+    ["--import", blocked, ...args],
+    { encoding: "utf8" },
+  );
+  assert.equal(status, 3);
+  assert.equal(
+    JSON.parse(stdout).checks[0].after.reason,
+    "could not reach api.github.com: a proxy blocked the request",
+  );
+});
