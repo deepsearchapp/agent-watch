@@ -14,7 +14,10 @@ import { poll, signature, validate } from "./watch.js";
 
 const limit = 1024 * 1024;
 const decode = (bytes) =>
-  new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  new TextDecoder(
+    bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : "utf-8",
+    { fatal: true },
+  ).decode(bytes);
 
 async function local(path) {
   const info = await stat(path);
