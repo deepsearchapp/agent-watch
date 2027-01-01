@@ -78,12 +78,13 @@ Save an array like this in a new JSON file. Each citation identifies the passage
 | --- | --- | --- |
 | `changes` | Omit | The selected value or its type changes |
 | `eq` | String, number or boolean | Equality fails or returns |
-| `lte` | Number | Value rises above the target or returns to it or below |
-| `gte` | Number | Value falls below the target or returns to it or above |
+| `lte` | Number or decimal in quotes | Value rises above the target or returns to it or below |
+| `gte` | Number or decimal in quotes | Value falls below the target or returns to it or above |
 
 - Supply 1–100 subscriptions with unique IDs of 1–64 letters (ASCII), digits, underscores or hyphens. Each distinct source string is read once per poll.
 - Choose a JSON Pointer such as `/plans/name=Pro/limit`. In a list, `name=Pro` stands for the one entry whose `name` is `Pro`. If none or several match, the result is `unknown`. A position such as `/plans/0/limit` works too, but another entry can move there. Escape a slash as `~1` and a tilde as `~0`. Pick a stable field with known units.
 - Use ordinary UTF-8 JSON files up to 1 MiB. Paths are relative to the watch file and must stay beneath its directory. Strings must be nonblank, up to 512 UTF-16 units without control or formatting characters. Numbers use JavaScript precision up to ±(2⁵³ − 1). Prefer integer cents. Avoid duplicate keys since JSON parsing retains the last value.
+- Write the target the way the source writes the value. Many shops give prices as text like `"16.99"`. Compare those with `"target": "20.00"` instead of `20`.
 - HTTPS requires a reviewed, canonical URL with no credentials, port, query or fragment. Repeat `--allow HOST` for each exact hostname on every check. Only HTTP 200 is read. Redirects are disabled. Requests time out after 10 seconds each and run sequentially. Public APIs can rate-limit you.
 
 ## Read the output

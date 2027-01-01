@@ -92,6 +92,26 @@ test("unsafe values and type mismatches cannot pass", async () => {
     assert.equal((await step(n)).checks[0].after.status, "unknown");
   }
 });
+test("prices given as text compare by value with a target given as text", async () => {
+  const watch = { ...base, target: "45.00" };
+  let state;
+  for (const n of ["9.99", "45", "45.01", "1050.00", "45.00", "-5"])
+    state = await step(n, state, watch);
+  assert.deepEqual(events(state), ["failed", "restored"]);
+  const minimum = { ...watch, rule: "gte" };
+  assert.deepEqual(events(await step("100.00", null, minimum)), []);
+  for (const n of [45, "$45.00", "45 USD", "1,050.00", "45,00", "4e1", "45."])
+    assert.equal(
+      (await step(n, null, watch)).checks[0].after.status,
+      "unknown",
+    );
+  for (const target of ["$45", "45 USD", "9007199254740993", "", "x"])
+    assert.throws(() => validate([{ ...watch, target }]));
+});
+test("a wrong type says what the source gave", async () => {
+  const { after } = (await step("45.00")).checks[0];
+  assert.deepEqual(after, { status: "unknown", reason: "wrong type (string)" });
+});
 test("JSON Pointer escapes, array indexes and own properties", async () => {
   const lookup = async (pointer) =>
     (
