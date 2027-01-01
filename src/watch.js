@@ -203,7 +203,7 @@ export async function poll(list, previous, read, now) {
   });
   return {
     version: 1,
-    // Version 1.1.3 and older refuse a state without it.
+    // Older versions refuse a state without it.
     config: signature(list),
     checkedAt: now,
     checks,
