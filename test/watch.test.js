@@ -106,6 +106,63 @@ test("JSON Pointer escapes, array indexes and own properties", async () => {
   for (const p of ["/a~1b/00", "/a~1b/length", "/toString"])
     assert.equal((await lookup(p)).status, "unknown");
 });
+test("a named list entry is followed wherever it moves", async () => {
+  const plans = (...list) => ({
+    plans: list.map(([name, limit]) => ({ name, limit })),
+  });
+  const before = plans(["Free", 3], ["Pro", 45]);
+  const watch = async (pointer, after) => {
+    const list = validate([{ ...base, pointer }]);
+    const first = await poll(list, null, async () => ({ document: before }), 1);
+    return poll(list, first, async () => ({ document: after }), 2);
+  };
+  for (const [after, expected] of [
+    [plans(["Free", 3], ["Team", 99], ["Pro", 45]), []],
+    [plans(["Pro", 50], ["Team", 9]), ["failed"]],
+    [plans(["Free", 3], ["Team", 9]), ["unavailable"]],
+    [plans(["Pro", 45], ["Pro", 9]), ["unavailable"]],
+  ])
+    assert.deepEqual(
+      events(await watch("/plans/name=Pro/limit", after)),
+      expected,
+    );
+  const byPosition = await watch(
+    "/plans/1/limit",
+    plans(["Free", 3], ["Team", 99]),
+  );
+  assert.deepEqual(events(byPosition), ["failed"]);
+});
+test("list entries are named by any single value", async () => {
+  const document = {
+    list: [
+      { id: 22, url: "https://a.example/?b=c", lts: true, ids: [1], n: 1 },
+      { id: 24, url: "https://a.example/", lts: false, ids: [2], n: 2 },
+    ],
+    rows: [
+      ["US", 3],
+      ["DE", 4],
+    ],
+    map: { "id=22": 5 },
+  };
+  const read = async (pointer) =>
+    (await poll([{ ...raw, pointer }], null, async () => ({ document }), 1))
+      .checks[0].after;
+  for (const [pointer, value] of [
+    ["/list/id=22/n", 1],
+    ["/list/url=https:~1~1a.example~1?b=c/n", 1],
+    ["/list/lts=false/n", 2],
+    ["/rows/0=DE/1", 4],
+    ["/map/id=22", 5],
+  ])
+    assert.equal((await read(pointer)).value, value, pointer);
+  for (const [pointer, reason] of [
+    ["/list/id=23/n", "missing entry"],
+    ["/list/ids=1/n", "missing entry"],
+    ["/list/id=22/m", "missing field"],
+    ["/list/=22/n", "missing field"],
+  ])
+    assert.equal((await read(pointer)).reason, reason, pointer);
+});
 test("fail on misspelled fields, invalid rules, bad pointers and duplicate ids", () => {
   for (const bad of [
     { ...base, unexpected: 1 },
