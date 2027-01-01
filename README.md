@@ -51,7 +51,31 @@ node src/cli.js check examples/live.json --allow api.github.com --json
 node src/cli.js inbox examples/live.json
 ```
 
-For recurring checks, call the first command from your own scheduler. For example, this crontab entry polls daily at 09:00 in the scheduler's time zone. Replace both paths and keep the output private.
+## Watch a web page
+
+Many shops and other sites repeat what a page says as JSON for search engines, such as the price of a product or the date of an event. `read` lists these values, each with its pointer. Try it with a fictional shop page.
+
+```sh
+node src/cli.js read examples/kettle.html
+```
+
+The last lines show what you can watch:
+
+```text
+/@type=Product/offers/price   "34.90"
+/@type=Product/offers/priceCurrency   "USD"
+/@type=Product/offers/availability   "https://schema.org/InStock"
+```
+
+Use `read` with the address of a real page, and put that address and a pointer into [your list](#write-a-subscription). To hear when the price drops below 30, use the rule `gte` with the target `"30.00"`. To hear when the kettle sells out, use `eq` with `"https://schema.org/InStock"`.
+
+- **Compare the values with the page.** They can be older than the price you see, or belong to another size or colour. If a shop shows other prices in other countries, watch the currency, too.
+- Only the JSON-LD that the site sends is read. Scripts don't run. If a page has none, `read` and `check` say so.
+- `read` works for JSON sources, too. Some shops send JSON instead of the page when a program asks for it.
+
+## Check on a schedule
+
+For recurring checks, call `check` from your own scheduler. For example, this crontab entry polls daily at 09:00 in the scheduler's time zone. Replace both paths and keep the output private.
 
 ```text
 0 9 * * * cd /absolute/path/to/agent-watch && /absolute/path/to/node src/cli.js check examples/live.json --allow api.github.com --json
@@ -87,7 +111,7 @@ Save an array like this in a new JSON file. Each citation identifies the passage
 
 - Supply 1–100 subscriptions with unique IDs of 1–64 letters (ASCII), digits, underscores or hyphens. Each distinct source string is read once per poll.
 - Choose a JSON Pointer such as `/plans/name=Pro/limit`. In a list, `name=Pro` stands for the one entry whose `name` is `Pro`. If none or several match, the result is `unknown`. A position such as `/plans/0/limit` works too, but another entry can move there. Escape a slash as `~1` and a tilde as `~0`. Pick a stable field with known units.
-- Use ordinary UTF-8 JSON files up to 16 MiB. Paths are relative to the watch file and must stay beneath its directory. Strings must be nonblank, up to 512 UTF-16 units without control or formatting characters. Numbers use JavaScript precision up to ±(2⁵³ − 1). Prefer integer cents. Avoid duplicate keys since JSON parsing retains the last value.
+- Use ordinary UTF-8 JSON files or web pages with JSON-LD, up to 16 MiB. Paths are relative to the watch file and must stay beneath its directory. Strings must be nonblank, up to 512 UTF-16 units without control or formatting characters. Numbers use JavaScript precision up to ±(2⁵³ − 1). Prefer integer cents. Avoid duplicate keys since JSON parsing retains the last value.
 - Edit the list whenever you need to. A subscription keeps its history as long as its `id`, `source`, `pointer`, `rule` and `target` stay the same. If one of them changes, the next check is its first. Alerts from before the edit stay in the queue until you acknowledge them.
 - Write the target the way the source writes the value. Many shops give prices as text like `"16.99"`. Compare those with `"target": "20.00"` instead of `20`.
 - HTTPS requires a reviewed, canonical URL with no credentials, port, query or fragment. Repeat `--allow HOST` for each exact hostname on every check. Only HTTP 200 is read. Redirects are not followed, but the result names the new address so that you can review it and put it in the list. Requests time out after 10 seconds each and run sequentially. Public APIs can rate-limit you.
@@ -97,6 +121,7 @@ Save an array like this in a new JSON file. Each citation identifies the passage
 Use `--json` for a single object. `checks[].after` gives the current status and value or reason. `pending[]` gives each alert's number, time, event, citation, source, pointer, rule and before/after readings. Times refer to the start of a poll. The demo uses fixed labels.
 
 - A failed first comparison alerts immediately. Repeated failures stay quiet until the result changes. Events are `failed`, `restored` or `changed`.
+- `read` gives `values`, a list of pointers and values.
 - A missing field, unreadable source, null, invalid value or comparison type mismatch produces `unknown` and one `unavailable` alert per affected subscription. The first valid reading after that emits `recovered`. Inspect the new result, which may still fail. `lastValid` holds the reading from before the outage, so compare the two to see whether the value changed in between.
 - `check` and `inbox` exit **3** for any current unknown, otherwise **2** for pending alerts or **0** for an empty queue. An empty queue can include acknowledged failures. Inspect every check before relying on a claim. Successful `demo` and `ack` exit **0**. Errors exit **1** with an `error` field in JSON mode.
 

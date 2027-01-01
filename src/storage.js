@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import {
   readFile,
   readlink,
@@ -8,16 +9,27 @@ import {
   unlink,
 } from "node:fs/promises";
 import { hostname, uptime } from "node:os";
-import { resolve, dirname, relative, isAbsolute } from "node:path";
+import { basename, resolve, dirname, relative, isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
+import { pageFacts } from "./page.js";
 import { canonical, poll, signature, validate } from "./watch.js";
 
 const limit = 16 * 1024 * 1024;
-const decode = (bytes) =>
-  new TextDecoder(
-    bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : "utf-8",
-    { fatal: true },
-  ).decode(bytes);
+const isPage = (start) => /^(?:\xef\xbb\xbf|\ufeff)?\s*</.test(start);
+
+// JSON is UTF-8. A web page can name another character set in its header or near its beginning.
+function decode(bytes, type = "") {
+  const start = bytes.toString("latin1", 0, 4096);
+  const page = isPage(start);
+  const charset = (text) => /charset\s*=\s*["']?([\w:-]+)/i.exec(text)?.[1];
+  const named =
+    page &&
+    (charset(type) ?? charset(/<meta\s[^<>]*charset[^<>]*>/i.exec(start)));
+  const isUtf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
+  const old = page && !isUtf8(bytes) ? "windows-1252" : "utf-8";
+  const usual = isUtf16 ? "utf-16le" : old;
+  return new TextDecoder(named || usual, { fatal: !page }).decode(bytes);
+}
 
 async function local(path) {
   const info = await stat(path);
@@ -29,7 +41,10 @@ async function local(path) {
 async function remote(source) {
   try {
     const response = await fetch(source, {
-      headers: { accept: "application/json", "user-agent": "agent-watch/1.2" },
+      headers: {
+        accept: "application/json, text/html;q=0.9",
+        "user-agent": "agent-watch/1.2",
+      },
       redirect: "manual",
       credentials: "omit",
       signal: AbortSignal.timeout(10000),
@@ -51,7 +66,8 @@ async function remote(source) {
       if (total > limit) return { error: "response exceeds 16 MiB" };
       chunks.push(chunk);
     }
-    return { bytes: Buffer.concat(chunks) };
+    const type = response.headers.get("content-type") ?? "";
+    return { bytes: Buffer.concat(chunks), type };
   } catch (error) {
     // Node.js only says "fetch failed". The reason is behind it, such as a proxy that blocks the host.
     while (error.cause) error = error.cause;
@@ -71,7 +87,7 @@ export async function readSource(root, source) {
     if (source.startsWith("https://")) {
       const response = await remote(source);
       if (response.error) return response;
-      raw = decode(response.bytes);
+      raw = decode(response.bytes, response.type);
     } else {
       const file = await realpath(resolve(root, source));
       const path = relative(root, file);
@@ -85,8 +101,23 @@ export async function readSource(root, source) {
   try {
     return { document: JSON.parse(raw) };
   } catch {
-    return { error: "invalid JSON" };
+    if (!isPage(raw)) return { error: "invalid JSON" };
   }
+  const document = pageFacts(raw);
+  return document.length ? { document } : { error: "page without JSON-LD" };
+}
+
+// Here the person who runs the command names the source, not a file that somebody else may have written.
+export async function open(source) {
+  if (!/^https?:/i.test(source)) {
+    const file = await realpath(source);
+    return readSource(dirname(file), basename(file));
+  }
+  if (!canonical(source))
+    throw Error(
+      "Use a canonical HTTPS URL without credentials, query, port or fragment.",
+    );
+  return readSource("", source);
 }
 
 async function load(path) {

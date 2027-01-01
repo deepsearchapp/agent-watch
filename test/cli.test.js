@@ -106,6 +106,73 @@ test("the inbox shows what changed during an outage", (t) => {
     /35 \(passes\) → invalid JSON \(unknown\) → 50 \(fails\)/,
   );
 });
+test("a price on a web page is found with read and watched with check", (t) => {
+  const { call, file, source, example } = setup(t);
+  assert.deepEqual(call(0, "read", source).values, [
+    { pointer: "/shipping/freeFromUSD", value: 35 },
+  ]);
+  const page = source.replace("store.json", "kettle.html");
+  const kettle = readFileSync(
+    new URL("../examples/kettle.html", import.meta.url),
+    "utf8",
+  );
+  writeFileSync(page, kettle);
+  const { stdout } = spawnSync(process.execPath, [cli, "read", page]);
+  const line = '/@type=Product/offers/price   "34.90"';
+  assert.ok(stdout.toString().split(/\r?\n/).includes(line));
+  const watch = { ...JSON.parse(example("watches"))[0], source: "kettle.html" };
+  const [pointer] = line.split("   ");
+  const rule = { pointer, rule: "gte", target: "30.00" };
+  writeFileSync(file, JSON.stringify([{ ...watch, ...rule }]));
+  call(0, "check", file);
+  writeFileSync(page, kettle.replace('"34.90"', '"29.90"'));
+  assert.equal(call(2, "check", file).pending[0].after.value, "29.90");
+  writeFileSync(page, "<p>Only $29.90");
+  const { error } = call(3, "read", page);
+  assert.equal(error, "page without JSON-LD");
+  assert.equal(call(3, "check", file).checks[0].after.reason, error);
+  call(1, "read", "https://shop.example/a?b=c");
+  call(1, "read", "missing.json");
+});
+test("a web page is read in its own character set", (t) => {
+  const { call, source } = setup(t);
+  const page = source.replace("store.json", "page.html");
+  const name = (head, bytes) => {
+    const [before, after] = ['{"name":"', '"}</script>'];
+    const json = head + '<script type="application/ld+json">' + before;
+    writeFileSync(
+      page,
+      Buffer.concat([
+        Buffer.from(json),
+        Buffer.from(bytes),
+        Buffer.from(after),
+      ]),
+    );
+    return call(0, "read", page).values[0].value;
+  };
+  const meta = (charset) => `<!doctype html><meta charset="${charset}">`;
+  assert.equal(name(meta("Shift_JIS"), [0x89, 0xbf, 0x8a, 0x69]), "価格");
+  assert.equal(name(meta("EUC-JP"), [0xb2, 0xc1, 0xb3, 0xca]), "価格");
+  assert.equal(name("\ufeff<p>", Buffer.from("価格")), "価格");
+  assert.equal(name("<p>", [0x43, 0x61, 0x66, 0xe9]), "Café");
+  // The header counts more than the page.
+  const answer = `data:text/javascript,globalThis.fetch=async()=>new Response(Uint8Array.from([${[
+    ...readFileSync(page),
+  ]}]),{headers:{"content-type":"text/html;charset=windows-1251"}})`;
+  const args = [cli, "read", "https://shop.example/", "--json"];
+  const { stdout } = spawnSync(process.execPath, ["--import", answer, ...args]);
+  assert.equal(JSON.parse(stdout).values[0].value, "Cafй");
+});
+test("JSON is preferred, and a web page is accepted", (t) => {
+  const { file, example } = setup(t);
+  writeFileSync(file, example("live"));
+  const answer =
+    "data:text/javascript,globalThis.fetch=async(url,{headers})=>new Response(JSON.stringify({tag_name:headers.accept}))";
+  const args = [cli, "check", file, "--allow", "api.github.com", "--json"];
+  const { stdout } = spawnSync(process.execPath, ["--import", answer, ...args]);
+  const { value } = JSON.parse(stdout).checks[0].after;
+  assert.equal(value, "application/json, text/html;q=0.9");
+});
 test("a competing writer cannot overwrite state or remove the lock", (t) => {
   const { call, file, state } = setup(t);
   call(0, "check", file);
