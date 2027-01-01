@@ -59,7 +59,7 @@ Many shops and other sites repeat what a page says as JSON for search engines, s
 node src/cli.js read examples/kettle.html
 ```
 
-The last lines show what you can watch:
+Its last lines are the ones to watch:
 
 ```text
 /@type=Product/offers/price   "34.90"
@@ -67,10 +67,10 @@ The last lines show what you can watch:
 /@type=Product/offers/availability   "https://schema.org/InStock"
 ```
 
-Use `read` with the address of a real page, and put that address and a pointer into [your list](#write-a-subscription). To hear when the price drops below 30, use the rule `gte` with the target `"30.00"`. To hear when the kettle sells out, use `eq` with `"https://schema.org/InStock"`.
+Use `read` with the address of a real page. It can list hundreds of values, such as pictures and reviews, so search for `price` or `availability`. Put the address and a pointer into [your list](#write-a-subscription). To hear when the price drops below 30, use the rule `gte` with the target `"30.00"`. To hear when the kettle sells out, use `eq` with `"https://schema.org/InStock"`.
 
 - **Compare the values with the page.** They can be older than the price you see, or belong to another size or colour. If a shop shows other prices in other countries, watch the currency, too.
-- Only the JSON-LD that the site sends is read. Scripts don't run. If a page has none, `read` and `check` say so.
+- Only the JSON-LD that the site sends is read. Scripts don't run. If a page has none, `read` and `check` say so. Then look for a JSON feed or API of the site. [Git for Facts](https://github.com/deepsearchapp/git-for-facts) can track a value in the page's text.
 - `read` works for JSON sources, too. Some shops send JSON instead of the page when a program asks for it.
 
 ## Check on a schedule
@@ -85,7 +85,7 @@ Agent Watch runs once per invocation. A persistent local disk keeps the queue be
 
 ## Write a subscription
 
-Save an array like this in a new JSON file. Each citation identifies the passage to revisit. Write the rule against the **source value**. Here the minimum must be less than or equal to the kit price.
+Save an array like this in a new JSON file. Each citation identifies the passage to revisit. If you have none and only want to hear about something, write what the alert should tell you, such as "The kettle costs less than $30." Write the rule against the **source value**. Here the minimum must be less than or equal to the kit price.
 
 ```json
 [

@@ -107,8 +107,13 @@ export async function readSource(root, source) {
   return document.length ? { document } : { error: "page without JSON-LD" };
 }
 
+function requireHost(source, allowed) {
+  if (!allowed.includes(new URL(source).hostname))
+    throw Error("Review each HTTPS host and repeat --allow HOST for each one.");
+}
+
 // Here the person who runs the command names the source, not a file that somebody else may have written.
-export async function open(source) {
+export async function open(source, allowed = []) {
   if (!/^https?:/i.test(source)) {
     const file = await realpath(source);
     return readSource(dirname(file), basename(file));
@@ -117,6 +122,7 @@ export async function open(source) {
     throw Error(
       "Use a canonical HTTPS URL without credentials, query, port or fragment.",
     );
+  if (allowed.length) requireHost(source, allowed);
   return readSource("", source);
 }
 
@@ -221,15 +227,8 @@ export async function run(command, file, number, allowed) {
   try {
     let state = await load(path);
     if (command === "check") {
-      for (const { source } of list) {
-        if (
-          source.startsWith("https://") &&
-          !allowed.includes(new URL(source).hostname)
-        )
-          throw Error(
-            "Review each HTTPS host and repeat --allow HOST for each one.",
-          );
-      }
+      for (const { source } of list)
+        if (source.startsWith("https://")) requireHost(source, allowed);
       state = await poll(
         list,
         state,
