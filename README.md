@@ -85,7 +85,7 @@ Agent Watch runs once per invocation. A persistent local disk keeps the queue be
 
 ## Write a subscription
 
-Save an array like this in a new JSON file. Each citation identifies the passage to revisit. If you have none and only want to hear about something, write what the alert should tell you, such as "The kettle costs less than $30." Write the rule against the **source value**. Here the minimum must be less than or equal to the kit price.
+Save an array like this in a new JSON file. Each citation identifies the passage to revisit. If you have none and only want to hear about something, write your wish there, such as "Tell me when the kettle costs less than $30." Write the rule against the **source value**. Here the minimum must be less than or equal to the kit price.
 
 ```json
 [
