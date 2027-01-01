@@ -9,6 +9,7 @@ const usage = `Agent Watch · subscribe to changes in cited JSON facts
   agent-watch check FILE [--allow HOST ...]
   agent-watch inbox FILE
   agent-watch ack FILE NUMBER
+  agent-watch --version
 
 Add --json to any command. check polls once. inbox and ack work offline.
 Exit 0 clear, 1 usage/storage error, 2 pending alert, 3 unavailable source.
@@ -79,6 +80,13 @@ const [command, file, ...rest] = args;
 async function main() {
   if (!command || command === "--help" || command === "-h") {
     console.log(json ? JSON.stringify({ usage }) : usage);
+    return;
+  }
+  if (command === "--version") {
+    const { version } = JSON.parse(
+      await readFile(new URL("../package.json", import.meta.url)),
+    );
+    console.log(json ? JSON.stringify({ version }) : version);
     return;
   }
   const allowed = [];
