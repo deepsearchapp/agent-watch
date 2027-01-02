@@ -131,7 +131,7 @@ test("a price on a web page is found with read and watched with check", (t) => {
   const { error } = call(3, "read", page);
   assert.equal(error, "page without JSON-LD");
   assert.equal(call(3, "check", file).checks[0].after.reason, error);
-  call(1, "read", "https://shop.example/a?b=c");
+  call(1, "read", "https://shop.example/a?token=c");
   call(1, "read", "missing.json");
 });
 test("a web page is read in its own character set", (t) => {
