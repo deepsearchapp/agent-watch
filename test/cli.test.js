@@ -13,7 +13,7 @@ import {
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFile, spawn, spawnSync } from "node:child_process";
+import { execFile, execSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout } from "node:timers/promises";
@@ -69,6 +69,29 @@ test("pending survives repeats and can be acknowledged offline", (t) => {
   assert.equal(call(0, "check", file).checks[0].after.status, "fails");
   price(35);
   assert.equal(call(2, "check", file).pending[0].number, 2);
+});
+test("a quiet check speaks only when something needs attention, and says how to settle it", (t) => {
+  const { file, price, source } = setup(t);
+  const check = (...args) => {
+    const all = [cli, "check", file, "--quiet", ...args];
+    const out = spawnSync(process.execPath, all, { encoding: "utf8" });
+    return [out.status, out.stdout + out.stderr];
+  };
+  assert.deepEqual(check(), [0, ""]);
+  assert.deepEqual(check("--json"), [0, ""]);
+  price(50);
+  const [status, text] = check();
+  assert.equal(status, 2);
+  assert.match(text, /35 \(passes\) → 50 \(fails\)/);
+  assert.equal(JSON.parse(check("--json")[1]).pending.length, 1);
+  const [, command] = /After review: (node .* 1)\r?\n$/.exec(text);
+  assert.match(execSync(command, { encoding: "utf8" }), /0 pending/);
+  // The failure is still there, but somebody has seen it.
+  assert.deepEqual(check(), [0, ""]);
+  rmSync(source);
+  const [code, outage] = check();
+  assert.equal(code, 3);
+  assert.match(outage, /unreadable source/);
 });
 test("ack one leaves the other alert intact", (t) => {
   const { call, file, price } = setup(t);
@@ -285,6 +308,7 @@ test("a usage error names the argument that is wrong", (t) => {
     ["Missing NUMBER", "ack", file],
     ["Not the number of an alert: 0", "ack", file, "0"],
     ["Unexpected argument: --allow", "inbox", file, "--allow", "shop.example"],
+    ["Unexpected argument: --quiet", "inbox", file, "--quiet"],
   ])
     assert.equal(call(1, ...args).error.split("\n")[0], problem);
   assert.ok(call(0, "read", "--help").usage);
