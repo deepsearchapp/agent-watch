@@ -75,11 +75,14 @@ Use `read` with the address of a real page. It can list hundreds of values, such
 
 ## Check on a schedule
 
-For recurring checks, call `check` from your own scheduler. For example, this crontab entry polls daily at 09:00 in the scheduler's time zone. Replace both paths and keep the output private.
+For recurring checks, call `check` from your own scheduler. With `--quiet`, it prints nothing as long as it exits 0, so you only hear about alerts and sources it couldn't read. For example, this crontab polls daily at 09:00 in the scheduler's time zone and mails you whatever `check` prints. Replace the address and both paths.
 
 ```text
-0 9 * * * cd /absolute/path/to/agent-watch && /absolute/path/to/node src/cli.js check examples/live.json --allow api.github.com --json
+MAILTO=you@example.com
+0 9 * * * cd /absolute/path/to/agent-watch && /absolute/path/to/node src/cli.js check examples/live.json --quiet --allow api.github.com
 ```
+
+Every check repeats an alert until you acknowledge it. The last line of the mail has the command for that. cron can only send mail if the computer is set up for it, so let one alert through to see whether it arrives.
 
 Agent Watch runs once per invocation. A persistent local disk keeps the queue between runs. It sends no notifications itself. To stop polling, remove your scheduled entry. Changes between polls can be missed.
 
@@ -110,7 +113,7 @@ Save an array like this in a new JSON file. Each citation identifies the passage
 | `gte` | Number or decimal in quotes | Value falls below the target or returns to it or above |
 
 - Supply 1–100 subscriptions with unique IDs of 1–64 letters (ASCII), digits, underscores or hyphens. Each distinct source string is read once per poll.
-- Choose a JSON Pointer such as `/plans/name=Pro/limit`. In a list, `name=Pro` stands for the one entry whose `name` is `Pro`. If none or several match, the result is `unknown`. A position such as `/plans/0/limit` works too, but another entry can move there. Escape a slash as `~1` and a tilde as `~0`. Pick a stable field with known units.
+- Choose a JSON Pointer such as `/plans/name=Pro/limit`. In a list, `name=Pro` stands for the one entry whose `name` is `Pro`. If none or several match, the result is `unknown`. A position such as `/plans/0/limit` works too, but another entry can move there. That is what you want for the newest entry of a list, such as today's exchange rate in `/0/rate`. With `/date=2027-01-02/rate` you would watch that one day. Escape a slash as `~1` and a tilde as `~0`. Pick a stable field with known units.
 - Use ordinary UTF-8 JSON files or web pages with JSON-LD, up to 16 MiB. Paths are relative to the watch file and must stay beneath its directory. Strings must be nonblank, up to 512 UTF-16 units without control or formatting characters. Numbers use JavaScript precision up to ±(2⁵³ − 1). Prefer integer cents. Avoid duplicate keys since JSON parsing retains the last value.
 - Edit the list whenever you need to. A subscription keeps its history as long as its `id`, `source`, `pointer`, `rule` and `target` stay the same. If one of them changes, the next check is its first. Alerts from before the edit stay in the queue until you acknowledge them.
 - Write the target the way the source writes the value. Many shops give prices as text like `"16.99"`. Compare those with `"target": "20.00"` instead of `20`. If one is text and the other a number, the result is `unknown` and says so.

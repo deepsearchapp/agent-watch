@@ -38,6 +38,7 @@ test("every value that can be watched is listed with a pointer to it", async () 
       ],
     },
     { quoted: [{ name: 'a "b"' }, { name: "c" }, { name: "c" }], "a=b": 1 },
+    { rates: [{ date: "2027-01-02", rate: 1.06 }], plan: [{ id: 1, n: 2 }] },
     { none: null, large: 2 ** 60, long: "x".repeat(600), blank: " " },
   ];
   const found = values(document);
@@ -53,6 +54,9 @@ test("every value that can be watched is listed with a pointer to it", async () 
       ...["/3/cycles/cycle=22/cycle", "/3/cycles/cycle=22/eol"],
       ...["/3/cycles/cycle=24/cycle", "/3/cycles/cycle=24/eol"],
       ...["/4/quoted/0/name", "/4/quoted/1/name", "/4/quoted/2/name", "/4/a=b"],
+      // The date would be another one tomorrow.
+      ...["/5/rates/0/date", "/5/rates/0/rate", "/5/plan/id=1/id"],
+      "/5/plan/id=1/n",
     ],
   );
   const list = found.map(({ pointer }, i) => {

@@ -159,7 +159,10 @@ function namesIn(list, fields) {
       fields
         .map((field) => keys.find((key) => key.toLowerCase() === field))
         // Without such a field, an entry often starts with its name, like {"cycle":"22","eol":…}.
-        .concat(typeof entry[keys[0]] === "string" ? keys[0] : [])
+        // If it's the only one, that may just as well be a date, which is another one tomorrow.
+        .concat(
+          list.length > 1 && typeof entry[keys[0]] === "string" ? keys[0] : [],
+        )
         .map((key) => named(entry, key))
         .find((name) => count.get(name) === 1 && plain.test(name)) ?? position
     );
