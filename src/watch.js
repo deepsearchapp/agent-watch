@@ -14,7 +14,9 @@ const short = (s) =>
   s.length <= 512 &&
   !/[\p{Cc}\p{Cf}]/u.test(s);
 
-// An address that can be a source, so it holds no credentials or query.
+// An address that can be a source. It is stored and shown, so it must not hold a secret.
+const secret =
+  /^(?:key|auth|authorization|pass|passphrase|pwd|sig|app[-_]?id)$|(?:api|access|app|auth|client|licen[cs]e|private|registration|secret|subscription)[-_]?key$|(?:token|secret|password|passwd|signature|credentials?|sess(?:ion)?[-_]?id)$/i;
 export function canonical(source) {
   if (!short(source) || !URL.canParse(source)) return false;
   const url = new URL(source);
@@ -23,8 +25,9 @@ export function canonical(source) {
     !url.username &&
     !url.password &&
     !url.port &&
-    !/[?#\\]/.test(source) &&
-    url.href === source
+    !/[#\\]/.test(source) &&
+    url.href === source &&
+    ![...url.searchParams.keys()].some((name) => secret.test(name))
   );
 }
 
@@ -64,7 +67,7 @@ export function validate(list) {
     if (source.startsWith("https://")) {
       if (!canonical(source))
         bad(
-          "use a canonical HTTPS URL without credentials, query, port or fragment",
+          "use a canonical HTTPS URL without port, fragment, credentials or a parameter for them, such as api_key",
         );
     } else if (
       source.startsWith("/") ||

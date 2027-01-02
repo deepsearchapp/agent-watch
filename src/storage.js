@@ -120,7 +120,7 @@ export async function open(source, allowed = []) {
   }
   if (!canonical(source))
     throw Error(
-      "Use a canonical HTTPS URL without credentials, query, port or fragment.",
+      "Use a canonical HTTPS URL without port, fragment, credentials or a parameter for them, such as api_key.",
     );
   if (allowed.length) requireHost(source, allowed);
   return readSource("", source);

@@ -250,10 +250,12 @@ test("fail on misspelled fields, invalid rules, bad pointers and duplicate ids",
   assert.throws(() => validate([base, base]));
   assert.throws(() => validate([]));
 });
-test("rejects credentials, query, fragment, port, HTTP and path escapes", () => {
+test("rejects credentials, secrets, fragment, port, HTTP and path escapes", () => {
   for (const source of [
     "https://a:b@example.com/",
-    "https://example.com/?a",
+    "https://example.com/?api_key=a",
+    "https://example.com/?a=b&X-Amz-Signature=c",
+    "https://example.com/?a b",
     "https://example.com/#s",
     "https://example.com:8080/a",
     "http://example.com/a",
@@ -264,6 +266,8 @@ test("rejects credentials, query, fragment, port, HTTP and path escapes", () => 
   ]) {
     assert.throws(() => validate([{ ...raw, source }]));
   }
+  const source = "https://example.com/rates?base=USD&symbols=EUR";
+  assert.ok(validate([{ ...raw, source }]));
 });
 test("HTTP errors and oversize responses remain unknown and redirects are disabled", async (t) => {
   const source = "https://example.com/a";
@@ -290,6 +294,7 @@ test("a redirect is not followed but says where the source is now", async (t) =>
       "https://new.example/b?token=secret",
       "HTTP 301, redirects to new.example",
     ],
+    ["/b?id=5", "HTTP 301, redirects to https://example.com/b?id=5"],
     ["http://new.example:8080/b", "HTTP 301, redirects to new.example:8080"],
     ["https://", "HTTP 301"],
     [undefined, "HTTP 301"],
@@ -300,7 +305,7 @@ test("a redirect is not followed but says where the source is now", async (t) =>
     );
     assert.deepEqual(await readSource(".", source), { error });
   }
-  assert.equal(mock.mock.callCount(), 6);
+  assert.equal(mock.mock.callCount(), 7);
 });
 test("a response that stops halfway says why", async (t) => {
   const body = new ReadableStream({
