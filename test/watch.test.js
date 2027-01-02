@@ -149,9 +149,20 @@ test("prices given as text compare by value with a target given as text", async 
   for (const target of ["$45", "45 USD", "9007199254740993", "", "x"])
     assert.throws(() => validate([{ ...watch, target }]));
 });
-test("a wrong type says what the source gave", async () => {
-  const { after } = (await step("45.00")).checks[0];
-  assert.deepEqual(after, { status: "unknown", reason: "wrong type (string)" });
+test("a wrong type says what the source gave and what the target is", async () => {
+  for (const [value, watch, reason] of [
+    ["45.00", {}, "the source gives text, the target is a number"],
+    [45, { target: "45.00" }, "the source gives a number, the target is text"],
+    [
+      true,
+      { rule: "eq", target: "true" },
+      "the source gives true or false, the target is text",
+    ],
+  ])
+    assert.deepEqual(
+      (await step(value, null, { ...base, ...watch })).checks[0].after,
+      { status: "unknown", reason: "wrong type (" + reason + ")" },
+    );
 });
 test("JSON Pointer escapes, array indexes and own properties", async () => {
   const lookup = async (pointer) =>

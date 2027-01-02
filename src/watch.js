@@ -186,6 +186,12 @@ export function values(document) {
   return found;
 }
 
+const types = {
+  number: "a number",
+  string: "text",
+  boolean: "true or false",
+};
+
 function observe(watch, result) {
   if (result.error) return { status: "unknown", reason: result.error };
   try {
@@ -193,7 +199,13 @@ function observe(watch, result) {
     const { rule, target } = watch;
     if (rule === "changes") return { status: "observed", value };
     if (typeof value !== typeof target)
-      throw Error("wrong type (" + typeof value + ")");
+      throw Error(
+        "wrong type (the source gives " +
+          types[typeof value] +
+          ", the target is " +
+          types[typeof target] +
+          ")",
+      );
     if (rule !== "eq" && typeof value === "string" && !decimal(value))
       throw Error("not a decimal");
     return { status: compare[rule](value, target) ? "passes" : "fails", value };
